@@ -1,0 +1,10 @@
+{
+  "name": "smartbusgraph",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx --yes serve . -p 3000",
+    "test:graph": "node js/graph/run-tests.js"
+  }
+}

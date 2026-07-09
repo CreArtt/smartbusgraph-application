@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SmartBusGraph — Réseau de bus autonomes</title>
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="app-header-inner">
+        <div class="app-brand">
+          <h1>SmartBusGraph</h1>
+          <p>Plateforme d'analyse et d'optimisation d'un réseau de bus autonomes</p>
+        </div>
+        <div class="header-stats">
+          <div class="header-stat">
+            <span>Stations</span>
+            <strong id="station-count">0</strong>
+          </div>
+          <div class="header-stat">
+            <span>Routes</span>
+            <strong id="route-count">0</strong>
+          </div>
+          <div class="header-stat header-stat-warning">
+            <span>Incidents</span>
+            <strong id="incident-count">0</strong>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <nav class="phase-nav" aria-label="Navigation par réalisation">
+      <a href="#phase-reseau" class="phase-nav-link"><span class="phase-num">1</span> Réseau</a>
+      <a href="#phase-exploration" class="phase-nav-link"><span class="phase-num">3</span> Exploration</a>
+      <a href="#phase-navigation" class="phase-nav-link"><span class="phase-num">4–5</span> Navigation</a>
+      <a href="#phase-tournee" class="phase-nav-link"><span class="phase-num">6</span> Tournées</a>
+      <a href="#phase-analytics" class="phase-nav-link"><span class="phase-num">7</span> Tableau de bord</a>
+    </nav>
+
+    <section class="viz-banner">
+      <div class="viz-banner-inner">
+        <div class="module-head">
+          <span class="module-badge module-badge-viz">2</span>
+          <div>
+            <h2>Visualisation du réseau</h2>
+            <p class="module-desc">Molette = zoom · Glisser le fond = déplacer · Glisser une station = repositionner</p>
+          </div>
+        </div>
+        <div id="network-graph-container"></div>
+        <div class="viz-legend-keys">
+          <span><i class="key-dot key-route"></i> Itinéraire</span>
+          <span><i class="key-dot key-tour"></i> Tournée</span>
+          <span><i class="key-dot key-traversal"></i> Parcours BFS/DFS</span>
+          <span><i class="key-dot key-blocked"></i> Bloqué</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="app-shell">
+      <main class="modules-panel">
+        <!-- RÉALISATION 1 — Modélisation -->
+        <section id="phase-reseau" class="phase-section">
+          <header class="phase-header">
+            <h2 class="phase-title">Réalisation 1 — Modélisation du réseau</h2>
+            <p class="phase-subtitle">Créez le graphe, gérez stations et routes, importez un CSV.</p>
+          </header>
+
+          <div class="module-grid">
+            <article class="card module-card">
+              <div class="module-head">
+                <span class="module-badge">1</span>
+                <div>
+                  <h3>Ajouter une station</h3>
+                  <p class="module-desc">Sommets du graphe</p>
+                </div>
+              </div>
+              <form id="add-station-form">
+                <label>
+                  Nom
+                  <input id="station-name" name="name" placeholder="Ex. A" required />
+                </label>
+                <label>
+                  Catégorie
+                  <select id="station-category" name="category">
+                    <option value="standard">Standard</option>
+                    <option value="hub">Hub</option>
+                    <option value="terminus">Terminus</option>
+                  </select>
+                </label>
+                <button type="submit">Ajouter</button>
+              </form>
+            </article>
+
+            <article class="card module-card">
+              <div class="module-head">
+                <span class="module-badge">1</span>
+                <div>
+                  <h3>Ajouter une route</h3>
+                  <p class="module-desc">Arêtes pondérées (distance)</p>
+                </div>
+              </div>
+              <form id="add-route-form">
+                <label>
+                  Source
+                  <select id="route-from" name="from" required></select>
+                </label>
+                <label>
+                  Destination
+                  <select id="route-to" name="to" required></select>
+                </label>
+                <label>
+                  Distance (km)
+                  <input id="route-distance" name="distance" type="number" min="0.1" step="0.1" placeholder="5" required />
+                </label>
+                <button type="submit">Créer la route</button>
+              </form>
+            </article>
+          </div>
+
+          <div class="module-grid">
+            <article class="card module-card">
+              <h3>Stations</h3>
+              <div id="stations-list" class="list"></div>
+              <p id="stations-empty" class="empty-state">Aucune station.</p>
+            </article>
+
+            <article class="card module-card">
+              <h3>Routes</h3>
+              <div id="routes-list" class="list"></div>
+              <p id="routes-empty" class="empty-state">Aucune route.</p>
+            </article>
+          </div>
+
+          <article class="card module-card">
+            <div class="module-head">
+              <span class="module-badge">1</span>
+              <div>
+                <h3>Import / Export CSV</h3>
+                <p class="module-desc">Format : <code>Source,Destination,Distance</code></p>
+              </div>
+            </div>
+            <div class="actions-row">
+              <input id="csv-import-input" type="file" accept=".csv,text/csv" hidden />
+              <button type="button" id="import-csv-btn" class="secondary">Importer</button>
+              <button type="button" id="export-csv-btn" class="secondary">Exporter</button>
+              <button type="button" id="load-sample-btn">Charger l'exemple</button>
+            </div>
+            <div id="status-message" class="status" aria-live="polite"></div>
+          </article>
+        </section>
+
+        <!-- RÉALISATION 3 — Exploration -->
+        <section id="phase-exploration" class="phase-section">
+          <header class="phase-header">
+            <h2 class="phase-title">Réalisation 3 — Exploration du réseau</h2>
+            <p class="phase-subtitle">Parcours BFS et DFS depuis une station de départ.</p>
+          </header>
+
+          <article class="card module-card module-card-accent-purple">
+            <div class="module-head">
+              <span class="module-badge module-badge-purple">3</span>
+              <div>
+                <h3>Parcours du graphe</h3>
+                <p class="module-desc">Ordre de visite affiché sur le graphe (violet)</p>
+              </div>
+            </div>
+            <form id="traversal-form" class="traversal-form">
+              <label>
+                Station de départ
+                <select id="traversal-start" name="start" required></select>
+              </label>
+              <div class="actions-row">
+                <button type="button" id="run-bfs-btn">Parcours BFS</button>
+                <button type="button" id="run-dfs-btn" class="secondary">Parcours DFS</button>
+                <button type="button" id="clear-traversal-btn" class="secondary">Effacer</button>
+              </div>
+            </form>
+            <div id="traversal-result" class="traversal-result" hidden>
+              <p class="traversal-result-label">Ordre de visite</p>
+              <p id="traversal-sequence" class="traversal-sequence"></p>
+              <ol id="traversal-steps" class="traversal-steps"></ol>
+            </div>
+            <div id="traversal-status" class="status" aria-live="polite"></div>
+          </article>
+        </section>
+
+        <!-- RÉALISATIONS 4 & 5 — Navigation -->
+        <section id="phase-navigation" class="phase-section">
+          <header class="phase-header">
+            <h2 class="phase-title">Réalisations 4 & 5 — Navigation intelligente</h2>
+            <p class="phase-subtitle">Itinéraires optimaux et gestion des incidents en temps réel.</p>
+          </header>
+
+          <div class="module-stack">
+            <article class="card module-card module-card-accent-red">
+              <div class="module-head">
+                <span class="module-badge module-badge-red">4</span>
+                <div>
+                  <h3>Itinéraires intelligents</h3>
+                  <p class="module-desc">Dijkstra & Bellman-Ford — chemin en rouge sur le graphe</p>
+                </div>
+              </div>
+              <form id="routing-form" class="routing-form">
+                <div class="inline-fields">
+                  <label>
+                    Départ
+                    <select id="path-from" name="from" required></select>
+                  </label>
+                  <label>
+                    Destination
+                    <select id="path-to" name="to" required></select>
+                  </label>
+                </div>
+                <div class="actions-row">
+                  <button type="button" id="run-dijkstra-btn">Dijkstra</button>
+                  <button type="button" id="run-bellman-btn" class="secondary">Bellman-Ford</button>
+                  <button type="button" id="compare-path-btn" class="secondary">Comparer</button>
+                  <button type="button" id="clear-path-btn" class="secondary">Effacer</button>
+                </div>
+              </form>
+              <div id="routing-result" class="routing-result" hidden>
+                <div id="routing-summary" class="routing-summary"></div>
+                <div id="routing-comparison" class="routing-comparison" hidden></div>
+              </div>
+              <div id="routing-status" class="status" aria-live="polite"></div>
+            </article>
+
+            <article class="card module-card module-card-accent-amber">
+              <div class="module-head">
+                <span class="module-badge module-badge-amber">5</span>
+                <div>
+                  <h3>Gestion des incidents</h3>
+                  <p class="module-desc">Recalcule automatiquement l'itinéraire actif</p>
+                </div>
+              </div>
+              <form id="incident-form" class="incident-form">
+                <label>
+                  Type
+                  <select id="incident-type" name="type">
+                    <option value="route_closure">Fermeture de route</option>
+                    <option value="accident">Accident</option>
+                    <option value="roadworks">Travaux</option>
+                    <option value="station_unavailable">Station indisponible</option>
+                  </select>
+                </label>
+                <label id="incident-route-field">
+                  Route
+                  <select id="incident-route" name="route"></select>
+                </label>
+                <label id="incident-station-field" hidden>
+                  Station
+                  <select id="incident-station" name="station"></select>
+                </label>
+                <div class="actions-row">
+                  <button type="submit">Signaler</button>
+                  <button type="button" id="clear-incidents-btn" class="secondary">Tout lever</button>
+                </div>
+              </form>
+              <div id="incidents-list" class="list incidents-list"></div>
+              <p id="incidents-empty" class="empty-state">Aucun incident actif.</p>
+              <div id="incident-status" class="status" aria-live="polite"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- RÉALISATION 6 — Tournées -->
+        <section id="phase-tournee" class="phase-section">
+          <header class="phase-header">
+            <h2 class="phase-title">Réalisation 6 — Optimisation des tournées</h2>
+            <p class="phase-subtitle">Algorithme du plus proche voisin — comparaison avant / après.</p>
+          </header>
+
+          <article class="card module-card module-card-accent-green">
+            <div class="module-head">
+              <span class="module-badge module-badge-green">6</span>
+              <div>
+                <h3>Tournée optimisée</h3>
+                <p class="module-desc">Trajet en vert sur le graphe</p>
+              </div>
+            </div>
+            <form id="tour-form" class="tour-form">
+              <label>
+                Départ
+                <select id="tour-start" name="start" required></select>
+              </label>
+              <fieldset class="tour-fieldset">
+                <legend>Stations à desservir</legend>
+                <div id="tour-stations" class="tour-stations"></div>
+              </fieldset>
+              <div class="actions-row">
+                <button type="submit">Optimiser</button>
+                <button type="button" id="clear-tour-btn" class="secondary">Effacer</button>
+              </div>
+            </form>
+            <div id="tour-result" class="tour-result" hidden>
+              <div class="tour-comparison-grid">
+                <div class="tour-comparison-item tour-before">
+                  <h4>Avant (alphabétique)</h4>
+                  <p id="tour-before-order" class="tour-order"></p>
+                  <p id="tour-before-distance" class="tour-distance"></p>
+                </div>
+                <div class="tour-comparison-item tour-after">
+                  <h4>Après (plus proche voisin)</h4>
+                  <p id="tour-after-order" class="tour-order"></p>
+                  <p id="tour-after-distance" class="tour-distance"></p>
+                </div>
+              </div>
+              <div id="tour-savings" class="tour-savings"></div>
+            </div>
+            <div id="tour-status" class="status" aria-live="polite"></div>
+          </article>
+        </section>
+
+        <!-- RÉALISATIONS 7 — Analyse avancée -->
+        <section id="phase-analytics" class="phase-section">
+          <header class="phase-header">
+            <h2 class="phase-title">Réalisations 7 — Analyse intelligente du réseau</h2>
+            <p class="phase-subtitle">Tableau de bord synthétique et détection des points critiques.</p>
+          </header>
+
+          <!-- 7.1 Tableau de bord -->
+          <article class="card module-card module-card-accent-blue">
+            <div class="module-head">
+              <span class="module-badge module-badge-blue">7.1</span>
+              <div>
+                <h3>Tableau de bord d'analyse</h3>
+                <p class="module-desc">Indicateurs essentiels pour les gestionnaires</p>
+              </div>
+            </div>
+
+            <div id="dashboard-empty" class="dashboard-empty">
+              Chargez l'exemple ou créez un réseau pour afficher les indicateurs.
+            </div>
+
+            <div id="dashboard-content" class="dashboard-content" hidden>
+              <div class="dashboard-kpi-grid">
+                <div class="dashboard-kpi">
+                  <span>Stations</span>
+                  <strong id="dash-stations">0</strong>
+                </div>
+                <div class="dashboard-kpi">
+                  <span>Routes</span>
+                  <strong id="dash-routes">0</strong>
+                </div>
+                <div class="dashboard-kpi">
+                  <span>Degré moyen</span>
+                  <strong id="dash-degree">0</strong>
+                </div>
+                <div class="dashboard-kpi">
+                  <span>Temps moyen de trajet</span>
+                  <strong id="dash-time">0 min</strong>
+                </div>
+                <div class="dashboard-kpi">
+                  <span>Distance moyenne</span>
+                  <strong id="dash-distance">0 km</strong>
+                </div>
+                <div class="dashboard-kpi">
+                  <span>Paires connectées</span>
+                  <strong id="dash-pairs">0</strong>
+                </div>
+              </div>
+
+              <div class="dashboard-highlights">
+                <div class="dashboard-highlight">
+                  <span class="dashboard-highlight-label">Plus centrale (Degree)</span>
+                  <strong id="dash-central-station">—</strong>
+                  <small id="dash-central-score"></small>
+                </div>
+                <div class="dashboard-highlight dashboard-highlight-critical">
+                  <span class="dashboard-highlight-label">Plus critique (Betweenness)</span>
+                  <strong id="dash-critical-station">—</strong>
+                  <small id="dash-critical-score"></small>
+                </div>
+                <div class="dashboard-highlight dashboard-highlight-closeness">
+                  <span class="dashboard-highlight-label">Plus accessible (Closeness)</span>
+                  <strong id="dash-accessible-station">—</strong>
+                  <small id="dash-accessible-score"></small>
+                </div>
+              </div>
+
+              <div class="dashboard-table-wrap">
+                <table class="dashboard-table">
+                  <thead>
+                    <tr>
+                      <th>Station</th>
+                      <th>Degree</th>
+                      <th>Betweenness</th>
+                      <th>Closeness</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dashboard-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </article>
+
+          <!-- 7.2 Points critiques -->
+          <article class="card module-card module-card-accent-indigo">
+            <div class="module-head">
+              <span class="module-badge module-badge-indigo">7.2</span>
+              <div>
+                <h3>Détection des points critiques</h3>
+                <p class="module-desc">Centralités Degree, Betweenness et Closeness — top 10 en graphiques</p>
+              </div>
+            </div>
+            <div id="centrality-charts" class="centrality-charts-grid" hidden></div>
+            <p id="centrality-empty" class="dashboard-empty">Chargez un réseau pour afficher les graphiques de centralité.</p>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
